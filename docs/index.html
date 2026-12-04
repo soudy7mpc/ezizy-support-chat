@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>دردشة دعم المتجر - Ezizy</title>
+  <style>
+    :root{--blue:#1877f2;--bg:#f0f2f5;--card:#fff;--text:#050505;--muted:#65676b;--border:#e4e6eb}
+    *{box-sizing:border-box} body{margin:0;font-family:Segoe UI,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text)}
+    .top{position:sticky;top:0;z-index:5;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.1);height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 16px}
+    .brand{display:flex;align-items:center;gap:10px;font-weight:700;color:var(--blue);font-size:1.25rem}
+    .logo{width:40px;height:40px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center}
+    .wrap{max-width:1200px;margin:16px auto;padding:0 16px;display:grid;grid-template-columns:320px 1fr;gap:16px;min-height:calc(100vh - 88px)}
+    @media(max-width:900px){.wrap{grid-template-columns:1fr}}
+    .card{background:var(--card);border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,.1);overflow:hidden}
+    .pane-h{padding:14px 16px;border-bottom:1px solid var(--border);font-weight:700;display:flex;justify-content:space-between;align-items:center}
+    .list{overflow:auto;max-height:calc(100vh - 160px)}
+    .chat-item{padding:12px 16px;border-bottom:1px solid var(--border);cursor:pointer}
+    .chat-item:hover{background:#f5f6f7}.chat-item.active{background:#e7f3ff}
+    .chat-name{font-weight:600;font-size:.93rem}.chat-preview{color:var(--muted);font-size:.83rem;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .chat-time{color:var(--muted);font-size:.75rem;margin-top:4px}
+    .msgs{height:calc(100vh - 280px);min-height:320px;overflow:auto;padding:16px;background:#f7f8fa;display:flex;flex-direction:column;gap:8px}
+    .msg{max-width:75%;padding:10px 12px;border-radius:18px;font-size:.93rem;line-height:1.5;white-space:pre-wrap;word-wrap:break-word}
+    .msg.visitor{background:#e4e6eb;align-self:flex-start;border-bottom-right-radius:4px}
+    .msg.merchant{background:var(--blue);color:#fff;align-self:flex-end;border-bottom-left-radius:4px}
+    .msg .t{font-size:.72rem;opacity:.75;margin-top:4px}
+    .composer{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--border);background:#fff}
+    .composer input{flex:1;border:1px solid #ccd0d5;border-radius:20px;padding:10px 14px;font-size:.93rem;outline:none}
+    .composer button{background:var(--blue);color:#fff;border:0;border-radius:20px;padding:0 18px;font-weight:600;cursor:pointer}
+    .empty{padding:32px 16px;text-align:center;color:var(--muted)}
+    .err{margin:16px;background:#fff4e5;color:#7a4b00;padding:10px 12px;border-radius:8px;font-size:.88rem}
+    .muted{color:var(--muted);font-size:.84rem}
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><div class="logo">💬</div><span>دردشة دعم المتجر</span></div>
+    <div class="muted" id="shopLabel">المتجر: -</div>
+  </header>
+  <div class="wrap">
+    <aside class="card">
+      <div class="pane-h"><span>المحادثات</span><span class="muted" id="count">0</span></div>
+      <div class="list" id="chatList"><div class="empty">جاري التحميل...</div></div>
+    </aside>
+    <section class="card" style="display:flex;flex-direction:column">
+      <div class="pane-h"><span id="activeName">اختر محادثة</span><span class="muted" id="status"></span></div>
+      <div id="err" style="display:none" class="err"></div>
+      <div class="msgs" id="msgs"><div class="empty">اختر محادثة من القائمة لعرض الرسائل والرد على العميل.</div></div>
+      <div class="composer">
+        <input id="reply" placeholder="اكتب ردًا للعميل..." maxlength="2000" />
+        <button id="send">إرسال</button>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const qs = new URLSearchParams(location.search);
+    const params = location.search.replace(/^\?/, '');
+    const shop = qs.get('shop') || '';
+    document.getElementById('shopLabel').textContent = 'المتجر: ' + (shop || 'عرض تجريبي');
+    let chats = [];
+    let active = null;
+
+    const DEMO = [
+      { visitorId:'v1', name:'أحمد', updated_at:new Date(Date.now()-5*60e3).toISOString(), messages:[
+        {id:'1',from:'visitor',text:'السلام عليكم، متى يوصل طلبي؟',at:new Date(Date.now()-6*60e3).toISOString()},
+        {id:'2',from:'merchant',text:'وعليكم السلام، طلبك قيد الشحن ويوصلك خلال 24 ساعة.',at:new Date(Date.now()-5*60e3).toISOString()}
+      ]},
+      { visitorId:'v2', name:'سارة', updated_at:new Date(Date.now()-60*60e3).toISOString(), messages:[
+        {id:'3',from:'visitor',text:'هل المقاس L متوفر؟',at:new Date(Date.now()-60*60e3).toISOString()}
+      ]}
+    ];
+
+    function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]))}
+    function fmt(t){try{return new Date(t).toLocaleString('ar-EG',{hour:'2-digit',minute:'2-digit',day:'numeric',month:'short'})}catch{return ''}}
+    function setErr(m){const e=document.getElementById('err'); e.style.display=m?'block':'none'; e.textContent=m||''}
+
+    function renderList(){
+      document.getElementById('count').textContent = chats.length;
+      if(!chats.length){ document.getElementById('chatList').innerHTML='<div class="empty">لا توجد محادثات بعد.</div>'; return; }
+      document.getElementById('chatList').innerHTML = chats.map(c=>{
+        const last = c.messages[c.messages.length-1];
+        return `<div class="chat-item ${active===c.visitorId?'active':''}" data-id="${esc(c.visitorId)}">
+          <div class="chat-name">${esc(c.name||'زائر')}</div>
+          <div class="chat-preview">${esc(last?.text||'')}</div>
+          <div class="chat-time">${esc(fmt(c.updated_at||c.created_at))}</div>
+        </div>`;
+      }).join('');
+      document.querySelectorAll('.chat-item').forEach(el=>el.addEventListener('click',()=>{active=el.dataset.id; renderList(); renderMsgs();}));
+    }
+
+    function renderMsgs(){
+      const c = chats.find(x=>x.visitorId===active);
+      if(!c){ document.getElementById('msgs').innerHTML='<div class="empty">اختر محادثة من القائمة.</div>'; document.getElementById('activeName').textContent='اختر محادثة'; return; }
+      document.getElementById('activeName').textContent = c.name || 'زائر';
+      document.getElementById('msgs').innerHTML = c.messages.map(m=>`<div class="msg ${m.from==='merchant'?'merchant':'visitor'}"><div>${esc(m.text)}</div><div class="t">${esc(fmt(m.at))}</div></div>`).join('');
+      const box = document.getElementById('msgs'); box.scrollTop = box.scrollHeight;
+    }
+
+    async function load(){
+      setErr('');
+      if(!params){ chats = DEMO; renderList(); if(chats[0]){active=chats[0].visitorId; renderList(); renderMsgs();} document.getElementById('status').textContent='وضع تجريبي'; return; }
+      try{
+        const r = await fetch('/api/chats?' + params);
+        const b = await r.json();
+        if(!r.ok){ setErr(b.error || 'تعذر تحميل المحادثات'); return; }
+        chats = b.chats || [];
+        if(active && !chats.find(c=>c.visitorId===active)) active = chats[0]?.visitorId || null;
+        if(!active && chats[0]) active = chats[0].visitorId;
+        renderList(); renderMsgs();
+        document.getElementById('status').textContent = 'تم التحديث';
+      }catch(e){ setErr('خطأ في الاتصال: '+e.message); }
+    }
+
+    async function sendReply(){
+      const input = document.getElementById('reply');
+      const text = input.value.trim();
+      if(!text || !active) return;
+      if(!params){
+        const c = chats.find(x=>x.visitorId===active);
+        c.messages.push({id:'m'+Date.now(), from:'merchant', text, at:new Date().toISOString()});
+        c.updated_at = new Date().toISOString();
+        input.value=''; renderList(); renderMsgs(); return;
+      }
+      try{
+        const r = await fetch('/api/chats/reply?' + params, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({visitorId:active, message:text})});
+        const b = await r.json();
+        if(!r.ok){ setErr(b.error||'تعذر الإرسال'); return; }
+        input.value=''; await load();
+      }catch(e){ setErr('خطأ في الاتصال: '+e.message); }
+    }
+
+    document.getElementById('send').addEventListener('click', sendReply);
+    document.getElementById('reply').addEventListener('keydown', e=>{ if(e.key==='Enter') sendReply(); });
+    load();
+    if(params) setInterval(load, 5000);
+  </script>
+</body>
+</html>

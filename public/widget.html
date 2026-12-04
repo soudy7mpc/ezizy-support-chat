@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>دردشة الدعم</title>
+  <style>
+    :root{--accent:#1877f2;--bg:#ffffff;--text:#1c1e21;--muted:#65676b;--soft:#f0f2f5}
+    *{box-sizing:border-box}
+    html,body{margin:0;padding:0;background:transparent;font-family:Segoe UI,Helvetica,Arial,sans-serif;color:var(--text);height:100%;overflow:hidden}
+    .root{position:fixed;inset:0;pointer-events:none}
+    .launcher{
+      position:absolute;bottom:20px;left:20px;width:60px;height:60px;border-radius:50%;
+      border:0;background:var(--accent);color:#fff;font-size:28px;cursor:pointer;
+      box-shadow:0 4px 16px rgba(0,0,0,.2);pointer-events:auto;display:grid;place-items:center;
+    }
+    .launcher:hover{transform:scale(1.03)}
+    .panel{
+      position:absolute;bottom:92px;left:20px;width:min(360px,calc(100vw - 24px));height:min(520px,calc(100vh - 120px));
+      background:var(--bg);border-radius:16px;box-shadow:0 8px 30px rgba(0,0,0,.18);overflow:hidden;
+      display:none;flex-direction:column;pointer-events:auto;
+    }
+    .panel.open{display:flex}
+    .head{background:var(--accent);color:#fff;padding:14px 16px;display:flex;align-items:center;gap:10px}
+    .head-avatar{width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.2);display:grid;place-items:center;font-size:18px}
+    .head-info{flex:1}.head-title{font-weight:700;font-size:.95rem}.head-sub{font-size:.78rem;opacity:.9}
+    .close{background:transparent;border:0;color:#fff;font-size:22px;cursor:pointer;line-height:1}
+    .msgs{flex:1;overflow:auto;padding:14px;background:#f7f8fa;display:flex;flex-direction:column;gap:8px}
+    .msg{max-width:82%;padding:10px 12px;border-radius:16px;font-size:.92rem;line-height:1.5;white-space:pre-wrap;word-wrap:break-word}
+    .msg.bot,.msg.merchant{background:#e4e6eb;color:var(--text);align-self:flex-start;border-bottom-right-radius:4px}
+    .msg.visitor{background:var(--accent);color:#fff;align-self:flex-end;border-bottom-left-radius:4px}
+    .meta{font-size:.72rem;color:var(--muted);margin-top:2px}
+    .msg.visitor .meta{color:rgba(255,255,255,.85)}
+    .quick{padding:8px 12px;display:flex;gap:6px;flex-wrap:wrap;background:#fff;border-top:1px solid #eee}
+    .chip{border:1px solid #ddd;background:#fff;color:var(--text);border-radius:16px;padding:6px 10px;font-size:.8rem;cursor:pointer}
+    .chip:hover{background:var(--soft)}
+    .composer{display:flex;gap:8px;padding:10px 12px;background:#fff;border-top:1px solid #eee}
+    .composer input{flex:1;border:1px solid #ddd;border-radius:20px;padding:10px 12px;font-size:.92rem;outline:none}
+    .composer input:focus{border-color:var(--accent)}
+    .send{width:40px;height:40px;border-radius:50%;border:0;background:var(--accent);color:#fff;cursor:pointer;font-size:16px}
+    .powered{padding:6px 12px 10px;text-align:center;font-size:.72rem;color:var(--muted);background:#fff}
+    .powered a{color:var(--accent);text-decoration:none}
+    .name-row{padding:10px 12px;background:#fff;border-top:1px solid #eee;display:none}
+    .name-row input{width:100%;border:1px solid #ddd;border-radius:10px;padding:9px 10px;font-size:.9rem}
+  </style>
+</head>
+<body>
+  <div class="root">
+    <div class="panel" id="panel" aria-hidden="true">
+      <div class="head">
+        <div class="head-avatar">💬</div>
+        <div class="head-info">
+          <div class="head-title" id="title">دعم المتجر</div>
+          <div class="head-sub">عادة نرد خلال دقائق</div>
+        </div>
+        <button class="close" id="closeBtn" aria-label="إغلاق">×</button>
+      </div>
+      <div class="msgs" id="msgs"></div>
+      <div class="name-row" id="nameRow"><input id="nameInput" placeholder="اكتب اسمك (اختياري)" maxlength="60"></div>
+      <div class="quick" id="quick">
+        <button class="chip" data-q="أين طلبي؟">أين طلبي؟</button>
+        <button class="chip" data-q="أريد تعديل الطلب">تعديل الطلب</button>
+        <button class="chip" data-q="لدي سؤال عن منتج">سؤال عن منتج</button>
+      </div>
+      <div class="composer">
+        <input id="input" placeholder="اكتب رسالتك..." maxlength="2000" />
+        <button class="send" id="sendBtn" aria-label="إرسال">➤</button>
+      </div>
+      <div class="powered">مدعوم بواسطة <a href="https://ezizy.com" target="_blank" rel="noopener noreferrer">Ezizy</a></div>
+    </div>
+    <button class="launcher" id="launcher" aria-label="فتح الدردشة">💬</button>
+  </div>
+
+  <script>
+    const qs = new URLSearchParams(location.search);
+    const shop = qs.get('shop') || 'demo-shop';
+    const visitorId = localStorage.getItem('ezizy_chat_vid') || ('v_' + Math.random().toString(36).slice(2, 12));
+    localStorage.setItem('ezizy_chat_vid', visitorId);
+    const msgsEl = document.getElementById('msgs');
+    let messages = [];
+    let seenIds = new Set();
+    let demoMode = !qs.get('shop');
+
+    function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]))}
+    function fmt(t){try{return new Date(t).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'})}catch{return ''}}
+    function addMsg(m, save=true){
+      if (m.id && seenIds.has(m.id)) return;
+      if (m.id) seenIds.add(m.id);
+      messages.push(m);
+      const div = document.createElement('div');
+      div.className = 'msg ' + (m.from === 'visitor' ? 'visitor' : (m.from === 'merchant' ? 'merchant' : 'bot'));
+      div.innerHTML = esc(m.text) + `<div class="meta">${esc(fmt(m.at))}</div>`;
+      msgsEl.appendChild(div);
+      msgsEl.scrollTop = msgsEl.scrollHeight;
+    }
+
+    async function loadConfig(){
+      if (demoMode) return;
+      try {
+        const r = await fetch('/api/widget/config?shop=' + encodeURIComponent(shop));
+        const b = await r.json();
+        if (b.config?.accent) document.documentElement.style.setProperty('--accent', b.config.accent);
+        if (b.config?.storeName) document.getElementById('title').textContent = 'دعم ' + b.config.storeName;
+        if (b.config?.welcome && messages.length === 0) addMsg({id:'welcome', from:'bot', text:b.config.welcome, at:new Date().toISOString()});
+      } catch {}
+    }
+
+    async function poll(){
+      if (demoMode) return;
+      try {
+        const r = await fetch('/api/widget/messages?shop=' + encodeURIComponent(shop) + '&visitorId=' + encodeURIComponent(visitorId));
+        const b = await r.json();
+        (b.messages||[]).forEach(m => addMsg(m));
+      } catch {}
+    }
+
+    async function send(text){
+      const t = String(text||'').trim();
+      if (!t) return;
+      const name = document.getElementById('nameInput').value.trim();
+      const local = {id:'l_'+Date.now(), from:'visitor', text:t, at:new Date().toISOString()};
+      addMsg(local);
+      document.getElementById('input').value = '';
+      if (demoMode) {
+        setTimeout(()=> addMsg({id:'d_'+Date.now(), from:'merchant', text:'شكرًا لتواصلك! هذا عرض تجريبي. عند نشر التطبيق وربطه بالخادم سيرد فريق المتجر على رسائلك هنا.', at:new Date().toISOString()}), 700);
+        return;
+      }
+      try {
+        await fetch('/api/widget/messages', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({shop, visitorId, name, message:t})});
+      } catch {
+        addMsg({id:'e_'+Date.now(), from:'bot', text:'تعذر إرسال الرسالة الآن. حاول مرة أخرى.', at:new Date().toISOString()});
+      }
+    }
+
+    document.getElementById('launcher').addEventListener('click', ()=>{
+      const p = document.getElementById('panel');
+      p.classList.toggle('open');
+      document.getElementById('nameRow').style.display = p.classList.contains('open') ? 'block' : 'none';
+    });
+    document.getElementById('closeBtn').addEventListener('click', ()=> document.getElementById('panel').classList.remove('open'));
+    document.getElementById('sendBtn').addEventListener('click', ()=> send(document.getElementById('input').value));
+    document.getElementById('input').addEventListener('keydown', e=>{ if(e.key==='Enter') send(e.target.value); });
+    document.querySelectorAll('[data-q]').forEach(b=> b.addEventListener('click', ()=> send(b.dataset.q)));
+
+    addMsg({id:'welcome', from:'bot', text:'أهلاً بك 👋 أنا مساعد الدعم. اكتب سؤالك وسيرد عليك فريق المتجر هنا.', at:new Date().toISOString()});
+    loadConfig();
+    if (!demoMode) { poll(); setInterval(poll, 4000); }
+  </script>
+</body>
+</html>
