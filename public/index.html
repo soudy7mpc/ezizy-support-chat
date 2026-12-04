@@ -101,7 +101,14 @@
       setErr('');
       if(!params){ chats = DEMO; renderList(); if(chats[0]){active=chats[0].visitorId; renderList(); renderMsgs();} document.getElementById('status').textContent='وضع تجريبي'; return; }
       try{
-        const r = await fetch('/api/chats?' + params);
+        const r = await fetch('/api/chats?' + params, {headers:{'Accept':'application/json'}});
+        const ct = r.headers.get('content-type') || '';
+        if(!ct.includes('application/json')){
+          chats = DEMO; renderList(); if(!active && chats[0]) active = chats[0].visitorId; renderList(); renderMsgs();
+          document.getElementById('status').textContent='وضع تجريبي';
+          setErr('الخادم الخلفي غير متصل حالياً (واجهة المعاينة). لنشر الدردشة الحقيقية شغّل server.js على استضافة HTTPS.');
+          return;
+        }
         const b = await r.json();
         if(!r.ok){ setErr(b.error || 'تعذر تحميل المحادثات'); return; }
         chats = b.chats || [];
@@ -109,7 +116,11 @@
         if(!active && chats[0]) active = chats[0].visitorId;
         renderList(); renderMsgs();
         document.getElementById('status').textContent = 'تم التحديث';
-      }catch(e){ setErr('خطأ في الاتصال: '+e.message); }
+      }catch(e){
+        chats = DEMO; renderList(); if(!active && chats[0]) active = chats[0].visitorId; renderList(); renderMsgs();
+        document.getElementById('status').textContent='وضع تجريبي';
+        setErr('تعذر الاتصال بالخادم الخلفي — يتم عرض بيانات تجريبية. ('+e.message+')');
+      }
     }
 
     async function sendReply(){
@@ -124,6 +135,8 @@
       }
       try{
         const r = await fetch('/api/chats/reply?' + params, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({visitorId:active, message:text})});
+        const ct = r.headers.get('content-type') || '';
+        if(!ct.includes('application/json')){ setErr('الخادم الخلفي غير متصل حالياً. لا يمكن إرسال الرد من وضع المعاينة.'); return; }
         const b = await r.json();
         if(!r.ok){ setErr(b.error||'تعذر الإرسال'); return; }
         input.value=''; await load();

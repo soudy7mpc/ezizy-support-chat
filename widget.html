@@ -97,21 +97,25 @@
     async function loadConfig(){
       if (demoMode) return;
       try {
-        const r = await fetch('/api/widget/config?shop=' + encodeURIComponent(shop));
+        const r = await fetch('/api/widget/config?shop=' + encodeURIComponent(shop), {headers:{'Accept':'application/json'}});
+        const ct = r.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) { demoMode = true; return; }
         const b = await r.json();
         if (b.config?.accent) document.documentElement.style.setProperty('--accent', b.config.accent);
         if (b.config?.storeName) document.getElementById('title').textContent = 'دعم ' + b.config.storeName;
         if (b.config?.welcome && messages.length === 0) addMsg({id:'welcome', from:'bot', text:b.config.welcome, at:new Date().toISOString()});
-      } catch {}
+      } catch { demoMode = true; }
     }
 
     async function poll(){
       if (demoMode) return;
       try {
-        const r = await fetch('/api/widget/messages?shop=' + encodeURIComponent(shop) + '&visitorId=' + encodeURIComponent(visitorId));
+        const r = await fetch('/api/widget/messages?shop=' + encodeURIComponent(shop) + '&visitorId=' + encodeURIComponent(visitorId), {headers:{'Accept':'application/json'}});
+        const ct = r.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) { demoMode = true; return; }
         const b = await r.json();
         (b.messages||[]).forEach(m => addMsg(m));
-      } catch {}
+      } catch { /* ignore transient */ }
     }
 
     async function send(text){
@@ -126,7 +130,13 @@
         return;
       }
       try {
-        await fetch('/api/widget/messages', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({shop, visitorId, name, message:t})});
+        const r = await fetch('/api/widget/messages', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({shop, visitorId, name, message:t})});
+        const ct = r.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) {
+          demoMode = true;
+          addMsg({id:'d_'+Date.now(), from:'merchant', text:'شكرًا لتواصلك! تم استلام رسالتك في وضع المعاينة. لتفعيل الردود الحقيقية يلزم نشر الخادم الخلفي.', at:new Date().toISOString()});
+          return;
+        }
       } catch {
         addMsg({id:'e_'+Date.now(), from:'bot', text:'تعذر إرسال الرسالة الآن. حاول مرة أخرى.', at:new Date().toISOString()});
       }
