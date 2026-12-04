@@ -57,12 +57,13 @@
       </div>
       <div class="msgs" id="msgs"></div>
       <div class="name-row" id="nameRow"><input id="nameInput" placeholder="اكتب اسمك (اختياري)" maxlength="60"></div>
+      <div id="offlineRow" style="display:none;padding:14px 16px;background:#fff8e1;color:#7a5a00;border-top:1px solid #eee;font-size:.9rem;line-height:1.6"></div>
       <div class="quick" id="quick">
         <button class="chip" data-q="أين طلبي؟">أين طلبي؟</button>
         <button class="chip" data-q="أريد تعديل الطلب">تعديل الطلب</button>
         <button class="chip" data-q="لدي سؤال عن منتج">سؤال عن منتج</button>
       </div>
-      <div class="composer">
+      <div class="composer" id="composerRow">
         <input id="input" placeholder="اكتب رسالتك..." maxlength="2000" />
         <button class="send" id="sendBtn" aria-label="إرسال">➤</button>
       </div>
@@ -81,6 +82,24 @@
     let messages = [];
     let seenIds = new Set();
     let demoMode = !qs.get('shop');
+    let chatAvailable = true;
+    let firstPollDone = false;
+    let audioCtx = null;
+    function playDing(){
+      try {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(880, audioCtx.currentTime);
+        o.frequency.exponentialRampToValueAtTime(660, audioCtx.currentTime + 0.18);
+        g.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.18, audioCtx.currentTime + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.35);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(); o.stop(audioCtx.currentTime + 0.36);
+      } catch {}
+    }
 
     function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]))}
     function fmt(t){try{return new Date(t).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'})}catch{return ''}}
@@ -93,6 +112,24 @@
       div.innerHTML = esc(m.text) + `<div class="meta">${esc(fmt(m.at))}</div>`;
       msgsEl.appendChild(div);
       msgsEl.scrollTop = msgsEl.scrollHeight;
+      if (firstPollDone && m.from === 'merchant') playDing();
+    }
+
+    function setAvailability(available, offlineMessage){
+      chatAvailable = available !== false;
+      const row = document.getElementById('offlineRow');
+      const composer = document.getElementById('composerRow');
+      const quick = document.getElementById('quick');
+      if (chatAvailable) {
+        row.style.display = 'none';
+        composer.style.display = 'flex';
+        quick.style.display = 'flex';
+      } else {
+        row.style.display = 'block';
+        row.textContent = offlineMessage || 'الدردشة غير متاحة حالياً.';
+        composer.style.display = 'none';
+        quick.style.display = 'none';
+      }
     }
 
     async function loadConfig(){
@@ -105,6 +142,7 @@
         if (b.config?.accent) document.documentElement.style.setProperty('--accent', b.config.accent);
         if (b.config?.storeName) document.getElementById('title').textContent = 'دعم ' + b.config.storeName;
         if (b.config?.welcome && messages.length === 0) addMsg({id:'welcome', from:'bot', text:b.config.welcome, at:new Date().toISOString()});
+        setAvailability(b.config?.available !== false, b.config?.offlineMessage);
       } catch { demoMode = true; }
     }
 
@@ -116,12 +154,28 @@
         if (!ct.includes('application/json')) { demoMode = true; return; }
         const b = await r.json();
         (b.messages||[]).forEach(m => addMsg(m));
+        firstPollDone = true;
       } catch { /* ignore transient */ }
+    }
+
+    async function refreshConfig(){
+      if (demoMode) return;
+      try {
+        const r = await fetch(API_BASE + '/api/widget/config?shop=' + encodeURIComponent(shop), {headers:{'Accept':'application/json'}});
+        const ct = r.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) return;
+        const b = await r.json();
+        setAvailability(b.config?.available !== false, b.config?.offlineMessage);
+      } catch {}
     }
 
     async function send(text){
       const t = String(text||'').trim();
       if (!t) return;
+      if (!chatAvailable) {
+        addMsg({id:'na_'+Date.now(), from:'bot', text:'الدردشة غير متاحة حالياً.', at:new Date().toISOString()});
+        return;
+      }
       const name = document.getElementById('nameInput').value.trim();
       const local = {id:'l_'+Date.now(), from:'visitor', text:t, at:new Date().toISOString()};
       addMsg(local);
@@ -137,6 +191,11 @@
           demoMode = true;
           addMsg({id:'d_'+Date.now(), from:'merchant', text:'شكرًا لتواصلك! تم استلام رسالتك في وضع المعاينة. لتفعيل الردود الحقيقية يلزم نشر الخادم الخلفي.', at:new Date().toISOString()});
           return;
+        }
+        const b = await r.json().catch(()=>null);
+        if (b && b.error === 'chat_unavailable') {
+          setAvailability(false, b.message);
+          addMsg({id:'na_'+Date.now(), from:'bot', text:b.message || 'الدردشة غير متاحة حالياً.', at:new Date().toISOString()});
         }
       } catch {
         addMsg({id:'e_'+Date.now(), from:'bot', text:'تعذر إرسال الرسالة الآن. حاول مرة أخرى.', at:new Date().toISOString()});
@@ -155,7 +214,8 @@
 
     addMsg({id:'welcome', from:'bot', text:'أهلاً بك 👋 أنا مساعد الدعم. اكتب سؤالك وسيرد عليك فريق المتجر هنا.', at:new Date().toISOString()});
     loadConfig();
-    if (!demoMode) { poll(); setInterval(poll, 4000); }
+    if (!demoMode) { poll(); setInterval(poll, 4000); setInterval(refreshConfig, 15000); }
+    document.body.addEventListener('click', () => { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch {} }, { once: true });
   </script>
 </body>
 </html>

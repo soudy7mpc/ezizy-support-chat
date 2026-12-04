@@ -59,7 +59,9 @@ app.get("/launch", (req, res) => {
 app.get("/api/widget/config", (req, res) => {
   const shop = String(req.query.shop || "");
   const data = loadData();
-  const cfg = data.installs[shop]?.config || { storeName: shop, welcome: "أهلاً! كيف نقدر نساعدك؟", accent: "#1877f2" };
+  const cfg = data.installs[shop]?.config || { storeName: shop, welcome: "أهلاً! كيف نقدر نساعدك؟", accent: "#1877f2", available: true, offlineMessage: "الدردشة غير متاحة حالياً. اترك رسالتك وسنرد عليك لاحقاً." };
+  if (cfg.available === undefined) cfg.available = true;
+  if (!cfg.offlineMessage) cfg.offlineMessage = "الدردشة غير متاحة حالياً. اترك رسالتك وسنرد عليك لاحقاً.";
   res.json({ ok: true, config: cfg });
 });
 
@@ -67,6 +69,8 @@ app.post("/api/widget/messages", (req, res) => {
   const { shop, visitorId, name, message } = req.body || {};
   if (!shop || !visitorId || !message) return res.status(400).json({ error: "missing_fields" });
   const data = loadData();
+  const cfg = data.installs[shop]?.config || {};
+  if (cfg.available === false) return res.status(403).json({ error: "chat_unavailable", message: cfg.offlineMessage || "الدردشة غير متاحة حالياً." });
   data.chats[shop] = data.chats[shop] || {};
   data.chats[shop][visitorId] = data.chats[shop][visitorId] || { visitorId, name: name || "زائر", created_at: new Date().toISOString(), messages: [] };
   if (name) data.chats[shop][visitorId].name = name;
@@ -112,17 +116,30 @@ app.post("/api/chats/reply", (req, res) => {
   res.json({ ok: true, message: msg });
 });
 
+app.get("/api/config", (req, res) => {
+  const v = verifyLaunch(req.query);
+  if (!v.ok) return res.status(401).json({ error: v.reason });
+  const shop = String(req.query.shop || "");
+  const data = loadData();
+  const cfg = data.installs[shop]?.config || { storeName: shop, welcome: "أهلاً! كيف نقدر نساعدك؟", accent: "#1877f2", available: true, offlineMessage: "الدردشة غير متاحة حالياً. اترك رسالتك وسنرد عليك لاحقاً." };
+  if (cfg.available === undefined) cfg.available = true;
+  res.json({ ok: true, config: cfg });
+});
+
 app.post("/api/config", (req, res) => {
   const v = verifyLaunch(req.query);
   if (!v.ok) return res.status(401).json({ error: v.reason });
   const shop = String(req.query.shop || "");
-  const { welcome, accent, storeName } = req.body || {};
+  const { welcome, accent, storeName, available, offlineMessage } = req.body || {};
   const data = loadData();
   data.installs[shop] = data.installs[shop] || {};
+  const prev = data.installs[shop].config || {};
   data.installs[shop].config = {
-    storeName: String(storeName || shop).slice(0, 80),
-    welcome: String(welcome || "أهلاً! كيف نقدر نساعدك؟").slice(0, 200),
-    accent: /^#[0-9a-fA-F]{6}$/.test(accent || "") ? accent : "#1877f2"
+    storeName: String(storeName ?? prev.storeName ?? shop).slice(0, 80),
+    welcome: String(welcome ?? prev.welcome ?? "أهلاً! كيف نقدر نساعدك؟").slice(0, 200),
+    accent: /^#[0-9a-fA-F]{6}$/.test(accent || prev.accent || "") ? (accent || prev.accent) : "#1877f2",
+    available: typeof available === "boolean" ? available : (prev.available !== false),
+    offlineMessage: String(offlineMessage ?? prev.offlineMessage ?? "الدردشة غير متاحة حالياً. اترك رسالتك وسنرد عليك لاحقاً.").slice(0, 200)
   };
   saveData(data);
   res.json({ ok: true, config: data.installs[shop].config });

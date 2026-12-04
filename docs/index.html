@@ -35,7 +35,10 @@
 <body>
   <header class="top">
     <div class="brand"><div class="logo">💬</div><span>دردشة دعم المتجر</span></div>
-    <div class="muted" id="shopLabel">المتجر: -</div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <div class="muted" id="shopLabel">المتجر: -</div>
+      <button id="toggleAvail" style="border:0;border-radius:20px;padding:8px 14px;font-weight:600;cursor:pointer;background:#31a24c;color:#fff">الدردشة: مفتوحة</button>
+    </div>
   </header>
   <div class="wrap">
     <aside class="card">
@@ -61,6 +64,25 @@
     document.getElementById('shopLabel').textContent = 'المتجر: ' + (shop || 'عرض تجريبي');
     let chats = [];
     let active = null;
+    let firstLoadDone = false;
+    let knownMsgIds = new Set();
+    let audioCtx = null;
+    let chatAvailable = true;
+    function playDing(){
+      try {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type='sine';
+        o.frequency.setValueAtTime(740, audioCtx.currentTime);
+        o.frequency.exponentialRampToValueAtTime(520, audioCtx.currentTime + 0.22);
+        g.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.2, audioCtx.currentTime + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.4);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(); o.stop(audioCtx.currentTime + 0.42);
+      } catch {}
+    }
 
     const DEMO = [
       { visitorId:'v1', name:'أحمد', updated_at:new Date(Date.now()-5*60e3).toISOString(), messages:[
@@ -75,6 +97,11 @@
     function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]))}
     function fmt(t){try{return new Date(t).toLocaleString('ar-EG',{hour:'2-digit',minute:'2-digit',day:'numeric',month:'short'})}catch{return ''}}
     function setErr(m){const e=document.getElementById('err'); e.style.display=m?'block':'none'; e.textContent=m||''}
+    function renderAvail(){
+      const b = document.getElementById('toggleAvail');
+      if (chatAvailable){ b.textContent='الدردشة: مفتوحة'; b.style.background='#31a24c'; b.style.color='#fff'; }
+      else { b.textContent='الدردشة: مغلقة'; b.style.background='#e4e6eb'; b.style.color='#050505'; }
+    }
 
     function renderList(){
       document.getElementById('count').textContent = chats.length;
@@ -100,7 +127,7 @@
 
     async function load(){
       setErr('');
-      if(!params){ chats = DEMO; renderList(); if(chats[0]){active=chats[0].visitorId; renderList(); renderMsgs();} document.getElementById('status').textContent='وضع تجريبي'; return; }
+      if(!params){ chats = DEMO; renderList(); if(chats[0]){active=chats[0].visitorId; renderList(); renderMsgs();} document.getElementById('status').textContent='وضع تجريبي'; renderAvail(); return; }
       try{
         const r = await fetch(API_BASE + '/api/chats?' + params, {headers:{'Accept':'application/json'}});
         const ct = r.headers.get('content-type') || '';
@@ -108,20 +135,56 @@
           chats = DEMO; renderList(); if(!active && chats[0]) active = chats[0].visitorId; renderList(); renderMsgs();
           document.getElementById('status').textContent='وضع تجريبي';
           setErr('الخادم الخلفي غير متصل حالياً (واجهة المعاينة). لنشر الدردشة الحقيقية شغّل server.js على استضافة HTTPS.');
-          return;
+          renderAvail(); return;
         }
         const b = await r.json();
         if(!r.ok){ setErr(b.error || 'تعذر تحميل المحادثات'); return; }
-        chats = b.chats || [];
+        const newChats = b.chats || [];
+        let gotNewVisitorMsg = false;
+        for (const c of newChats) {
+          for (const m of (c.messages||[])) {
+            if (firstLoadDone && !knownMsgIds.has(m.id) && m.from === 'visitor') gotNewVisitorMsg = true;
+            knownMsgIds.add(m.id);
+          }
+        }
+        chats = newChats;
         if(active && !chats.find(c=>c.visitorId===active)) active = chats[0]?.visitorId || null;
         if(!active && chats[0]) active = chats[0].visitorId;
         renderList(); renderMsgs();
         document.getElementById('status').textContent = 'تم التحديث';
+        if (gotNewVisitorMsg) playDing();
+        firstLoadDone = true;
       }catch(e){
         chats = DEMO; renderList(); if(!active && chats[0]) active = chats[0].visitorId; renderList(); renderMsgs();
         document.getElementById('status').textContent='وضع تجريبي';
         setErr('تعذر الاتصال بالخادم الخلفي — يتم عرض بيانات تجريبية. ('+e.message+')');
+        renderAvail();
       }
+    }
+
+    async function loadConfig(){
+      if(!params) return;
+      try{
+        const r = await fetch(API_BASE + '/api/config?' + params, {headers:{'Accept':'application/json'}});
+        const ct = r.headers.get('content-type') || '';
+        if(!ct.includes('application/json')) return;
+        const b = await r.json();
+        if (b.config) { chatAvailable = b.config.available !== false; renderAvail(); }
+      } catch {}
+    }
+
+    async function toggleAvailability(){
+      if(!params){ chatAvailable = !chatAvailable; renderAvail(); return; }
+      const next = !chatAvailable;
+      try{
+        const r = await fetch(API_BASE + '/api/config?' + params, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({available: next})});
+        const ct = r.headers.get('content-type') || '';
+        if(!ct.includes('application/json')) { setErr('تعذر تحديث الحالة (الخادم غير متصل).'); return; }
+        const b = await r.json();
+        if(!r.ok){ setErr(b.error || 'تعذر تحديث الحالة'); return; }
+        chatAvailable = b.config?.available !== false;
+        renderAvail();
+      }catch(e){ setErr('خطأ في الاتصال: '+e.message); }
     }
 
     async function sendReply(){
@@ -146,7 +209,11 @@
 
     document.getElementById('send').addEventListener('click', sendReply);
     document.getElementById('reply').addEventListener('keydown', e=>{ if(e.key==='Enter') sendReply(); });
+    document.getElementById('toggleAvail').addEventListener('click', toggleAvailability);
+    document.body.addEventListener('click', () => { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch {} }, { once: true });
+    renderAvail();
     load();
+    loadConfig();
     if(params) setInterval(load, 5000);
   </script>
 </body>
