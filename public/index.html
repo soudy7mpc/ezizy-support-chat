@@ -57,6 +57,7 @@
     const qs = new URLSearchParams(location.search);
     const params = location.search.replace(/^\?/, '');
     const shop = qs.get('shop') || '';
+    const API_BASE = (qs.get('api') || '').replace(/\/$/, '');
     document.getElementById('shopLabel').textContent = 'المتجر: ' + (shop || 'عرض تجريبي');
     let chats = [];
     let active = null;
@@ -101,7 +102,7 @@
       setErr('');
       if(!params){ chats = DEMO; renderList(); if(chats[0]){active=chats[0].visitorId; renderList(); renderMsgs();} document.getElementById('status').textContent='وضع تجريبي'; return; }
       try{
-        const r = await fetch('/api/chats?' + params, {headers:{'Accept':'application/json'}});
+        const r = await fetch(API_BASE + '/api/chats?' + params, {headers:{'Accept':'application/json'}});
         const ct = r.headers.get('content-type') || '';
         if(!ct.includes('application/json')){
           chats = DEMO; renderList(); if(!active && chats[0]) active = chats[0].visitorId; renderList(); renderMsgs();
@@ -134,7 +135,7 @@
         input.value=''; renderList(); renderMsgs(); return;
       }
       try{
-        const r = await fetch('/api/chats/reply?' + params, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({visitorId:active, message:text})});
+        const r = await fetch(API_BASE + '/api/chats/reply?' + params, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({visitorId:active, message:text})});
         const ct = r.headers.get('content-type') || '';
         if(!ct.includes('application/json')){ setErr('الخادم الخلفي غير متصل حالياً. لا يمكن إرسال الرد من وضع المعاينة.'); return; }
         const b = await r.json();

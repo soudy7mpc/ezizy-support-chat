@@ -74,6 +74,7 @@
   <script>
     const qs = new URLSearchParams(location.search);
     const shop = qs.get('shop') || 'demo-shop';
+    const API_BASE = (qs.get('api') || '').replace(/\/$/, '');
     const visitorId = localStorage.getItem('ezizy_chat_vid') || ('v_' + Math.random().toString(36).slice(2, 12));
     localStorage.setItem('ezizy_chat_vid', visitorId);
     const msgsEl = document.getElementById('msgs');
@@ -97,7 +98,7 @@
     async function loadConfig(){
       if (demoMode) return;
       try {
-        const r = await fetch('/api/widget/config?shop=' + encodeURIComponent(shop), {headers:{'Accept':'application/json'}});
+        const r = await fetch(API_BASE + '/api/widget/config?shop=' + encodeURIComponent(shop), {headers:{'Accept':'application/json'}});
         const ct = r.headers.get('content-type') || '';
         if (!ct.includes('application/json')) { demoMode = true; return; }
         const b = await r.json();
@@ -110,7 +111,7 @@
     async function poll(){
       if (demoMode) return;
       try {
-        const r = await fetch('/api/widget/messages?shop=' + encodeURIComponent(shop) + '&visitorId=' + encodeURIComponent(visitorId), {headers:{'Accept':'application/json'}});
+        const r = await fetch(API_BASE + '/api/widget/messages?shop=' + encodeURIComponent(shop) + '&visitorId=' + encodeURIComponent(visitorId), {headers:{'Accept':'application/json'}});
         const ct = r.headers.get('content-type') || '';
         if (!ct.includes('application/json')) { demoMode = true; return; }
         const b = await r.json();
@@ -130,7 +131,7 @@
         return;
       }
       try {
-        const r = await fetch('/api/widget/messages', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({shop, visitorId, name, message:t})});
+        const r = await fetch(API_BASE + '/api/widget/messages', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({shop, visitorId, name, message:t})});
         const ct = r.headers.get('content-type') || '';
         if (!ct.includes('application/json')) {
           demoMode = true;
