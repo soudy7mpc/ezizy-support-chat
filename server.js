@@ -19,7 +19,11 @@ function loadData() {
 function saveData(data) { fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2)); }
 
 function verifyLaunch(query) {
-  if (!APP_SECRET) return { ok: false, reason: "missing_secret" };
+  if (!APP_SECRET) {
+    // Demo mode: allow launch when secret is not configured (set EZIZY_APP_SECRET in production)
+    if (query.shop) return { ok: true, insecure: true };
+    return { ok: false, reason: "missing_secret" };
+  }
   const { hmac, ...rest } = query;
   if (!hmac || !rest.timestamp || !rest.shop) return { ok: false, reason: "missing_params" };
   const ts = Number(rest.timestamp);
